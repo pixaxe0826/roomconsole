@@ -115,6 +115,8 @@ def main():
                         # cancel button in the DOM. Do not just click .first().
                         selected_panel = page.locator(
                             f'[data-dialog-panel][data-dialog-observed="{selected_id}"]')
+                        expect(selected_panel).to_be_visible()
+                        expect(selected_panel.locator('[data-dialog-cancel]')).to_have_count(1)
                         expect(page.locator('[data-dialog-cancel]')).to_have_count(1)
                         check('only the selected pending dialog has cancel controls',
                               selected_panel.locator('[data-dialog-cancel]').count() == 1)

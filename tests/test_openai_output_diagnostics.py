@@ -6,9 +6,17 @@ import pytest
 
 from app.openai_gateway import OpenAIGatewayError, structured_response_diagnostics
 from benchmarks.agent_gateway import RunBudget
-from test_agent_benchmark_gateway import call, gateway
+from test_agent_benchmark_gateway import call, gateway as benchmark_gateway
 from test_personal_agent import build_test_harness
 from app.personal_agent import AgentCommandInput
+
+
+def gateway(tmp_path, budget, **kwargs):
+    gw = benchmark_gateway(tmp_path, budget, **kwargs)
+    # Match the requested model to this file's synthetic provider responses.
+    gw.governor.set_policy(gw.governor.policy().model_copy(update={
+        'fast_model': 'gpt-6.1-sol', 'deep_model': 'gpt-6.1-sol'}))
+    return gw
 
 
 def response(finish='length', content='', reasoning=4096, *, refusal=None, usage=True):
@@ -67,8 +75,20 @@ def test_distinct_failure_classes_preserve_cost_and_never_return_partial_json(tm
     assert failed.value.code == code
     assert failed.value.diagnostics['failure_reason'] == reason
     assert budget.snapshot()['spent_microdollars'] > 0
+    assert budget.snapshot()['unknown_microdollars'] == 0
     assert budget.snapshot()['dispatched_calls'] == 1
     assert 'UNTRUSTED_REFUSAL' not in json.dumps(failed.value.diagnostics)
+
+
+def test_mismatched_response_model_keeps_cost_unknown(tmp_path):
+    budget = RunBudget('1', 2)
+    gw = benchmark_gateway(tmp_path, budget, response=response())
+    with pytest.raises(OpenAIGatewayError) as failed:
+        asyncio.run(call(gw))
+    assert failed.value.code == 'incomplete_output'
+    assert budget.snapshot()['spent_microdollars'] == 0
+    assert budget.snapshot()['unknown_microdollars'] > 0
+    assert budget.snapshot()['dispatched_calls'] == 1
 
 
 def test_missing_usage_keeps_cost_unknown_and_does_not_infer_reasoning(tmp_path):
