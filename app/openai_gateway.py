@@ -52,11 +52,13 @@ class OpenAIGatewayError(Exception):
         http_status: int | None = None,
         *,
         response_body: dict[str, Any] | None = None,
+        diagnostics: dict[str, Any] | None = None,
     ):
         super().__init__(message)
         self.code = code
         self.http_status = http_status
         self.response_body = response_body
+        self.diagnostics = diagnostics or {}
 
 
 def resolve_openai_api_key() -> str:
@@ -94,6 +96,37 @@ def validate_openai_base_url(url: str) -> str:
 
 def has_usage(body: Any) -> bool:
     return isinstance(body, dict) and extract_usage(body)['usage_kind'] != 'unknown'
+
+
+def structured_response_diagnostics(body: dict[str, Any], *, requested_limit: int,
+                                    effective_limit: int, reasoning_effort: str | None) -> dict[str, Any]:
+    """Allowlisted counters only: no prompt, output, refusal text, or headers."""
+    choices = body.get('choices')
+    choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
+    message = choice.get('message')
+    message = message if isinstance(message, dict) else {}
+    content = message.get('content')
+    finish = choice.get('finish_reason')
+    finish = (finish if isinstance(finish, str) and finish in
+              {'stop', 'length', 'content_filter', 'tool_calls', 'function_call'} else None if finish is None else 'other')
+    usage = extract_usage(body)
+    completion, reasoning = usage['completion_tokens'], usage['reasoning_tokens']
+    empty = not isinstance(content, str) or not content.strip()
+    reason = None
+    if message.get('refusal') or finish == 'content_filter':
+        reason = 'model_refusal'
+    elif finish == 'length':
+        reason = ('reasoning_budget_exhausted' if empty and completion and reasoning == completion
+                  else 'output_token_limit')
+    elif empty:
+        reason = 'empty_output'
+    elif finish != 'stop':
+        reason = 'incomplete_output'
+    return {'requested_output_tokens': requested_limit, 'effective_output_tokens': effective_limit,
+            'reasoning_effort': reasoning_effort, 'finish_reason': finish,
+            'content_length': len(content) if isinstance(content, str) else 0,
+            'completion_tokens': completion, 'reasoning_tokens': reasoning,
+            'usage_kind': usage['usage_kind'], 'failure_reason': reason}
 
 
 def extract_usage(body: dict[str, Any]) -> dict[str, Any]:
@@ -762,6 +795,9 @@ class OpenAIGateway:
         if ledger is None:
             self.governor.mark_reservation_unknown(request_id, 'missing_or_incomplete_provider_usage')
 
+        diagnostics = structured_response_diagnostics(
+            body, requested_limit=max_output_tokens, effective_limit=decision.max_output_tokens,
+            reasoning_effort=decision.reasoning_effort if is_reasoning_model else None)
         try:
             if isinstance(body.get('error'), dict):
                 raise OpenAIGatewayError('OpenAI API 오류 응답입니다.', 'api_error', 400, response_body=body)
@@ -770,8 +806,12 @@ class OpenAIGateway:
                 raise OpenAIGatewayError('OpenAI 응답에 choices가 없습니다.', 'invalid_response', response_body=body)
             choice = choices[0]
             message = choice.get('message') if isinstance(choice.get('message'), dict) else {}
-            if message.get('refusal'):
+            if message.get('refusal') or choice.get('finish_reason') == 'content_filter':
                 raise OpenAIGatewayError('모델이 요청 처리를 거부했습니다.', 'model_refusal', response_body=body)
+            if choice.get('finish_reason') == 'length':
+                raise OpenAIGatewayError(
+                    '모델이 출력 토큰 한도에 도달해 작업 계획을 완성하지 못했습니다. 자동 재전송하지 않습니다.',
+                    'incomplete_output', response_body=body)
             content = message.get('content')
             if not isinstance(content, str) or not content.strip():
                 raise OpenAIGatewayError('OpenAI 구조화 응답 본문이 비어 있습니다.', 'empty_output', response_body=body)
@@ -781,7 +821,10 @@ class OpenAIGateway:
                 structured = json.loads(content)
             except ValueError as exc:
                 raise OpenAIGatewayError('구조화 JSON 파싱에 실패했습니다.', 'invalid_json', response_body=body) from exc
-        except OpenAIGatewayError:
+        except OpenAIGatewayError as exc:
+            exc.diagnostics = diagnostics
+            if exc.code in {'invalid_json', 'invalid_response', 'api_error'}:
+                exc.diagnostics['failure_reason'] = exc.code
             if ledger is None:
                 self.governor.mark_reservation_unknown(request_id, 'unsettled_invalid_response')
             raise
@@ -799,6 +842,7 @@ class OpenAIGateway:
             'cost_known': ledger is not None,
             'cost_source': 'provider_usage' if ledger else 'unknown_unsettled',
             'latency_seconds': round(elapsed, 4),
+            'response_diagnostics': diagnostics,
         }
 
     async def transcribe_audio(

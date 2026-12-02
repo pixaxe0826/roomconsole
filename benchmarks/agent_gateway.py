@@ -10,7 +10,7 @@ from copy import deepcopy
 from decimal import Decimal, InvalidOperation
 import time
 
-from app.openai_gateway import OpenAIGateway, OpenAIGatewayError
+from app.openai_gateway import OpenAIGateway, OpenAIGatewayError, extract_usage
 
 
 def cost_limit_microdollars(value) -> int:
@@ -180,12 +180,16 @@ endpoint override or client-supplied credentials argument.
             result = await super().generate_structured(**(kwargs | {'timeout': self.timeout}))
             attempt['cost_microdollars'] = result['cost_microdollars']
             attempt['usage'] = deepcopy(result['usage'])
+            attempt['response_diagnostics'] = deepcopy(result['response_diagnostics'])
             if not result.get('cost_known'):
                 attempt['error'] = 'unknown_cost'
                 attempt['native_error_code'] = 'unknown_cost'
             return result
         except OpenAIGatewayError as exc:
             attempt['native_error_code'] = exc.code
+            attempt['response_diagnostics'] = deepcopy(exc.diagnostics)
+            if isinstance(exc.response_body, dict):
+                attempt['usage'] = extract_usage(exc.response_body)
             measured_output_errors = {'invalid_json', 'model_refusal', 'empty_output', 'incomplete_output'}
             attempt['error'] = exc.code if exc.code in measured_output_errors | {
                 'timeout', 'http_error', 'connection_failed'
