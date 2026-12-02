@@ -776,6 +776,13 @@ class PersonalAgentService:
 
     @staticmethod
     def _is_compound_text(text: str) -> bool:
+        # A whole exact timer command is one operation. Its verb "설정" does
+        # not also request the settings domain. Substring timer matches do not qualify.
+        try:
+            if exact_timer(text.strip()):
+                return False
+        except ValueError:
+            pass
         domain_hits = sum(
             bool(re.search(pat, text))
             for pat in (
@@ -977,6 +984,10 @@ class PersonalAgentService:
                     )
                 ],
             }
+        if frame is not None:
+            return {'intent_type': 'clarification', 'assistant_message': frame.message or
+                    '날짜와 대상이 명확한 한 가지 작업으로 다시 말씀해 주세요.',
+                    'follow_up_question': None, 'steps': []}
         return None
 
     @staticmethod
@@ -2569,6 +2580,7 @@ class PersonalAgentService:
                         model_used = llm_res['selected_model']
                         cost_micros = llm_res['cost_microdollars']
                     except OpenAIGatewayError as exc:
+                        ts['planner_error'] = exc.code
                         tier_used = 'tier0_fallback'
                         model_used = 'local/fallback'
                         fallback_plan = self._try_tier0_plan(body.text, now_iso, tz_name)

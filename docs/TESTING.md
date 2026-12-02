@@ -4,6 +4,10 @@
 
 ## 환경
 
+AI불씨 P0의 독립 검사: `python scripts/validate_aispark_p0.py`.
+이벤트 루프·의존성 제한은 `NOT_RUN`으로 남기며 유료 API를 호출하지 않습니다.
+[2026-12-02 구현 범위와 실제 검증 결과](AISPARK_P0_20261202.md)를 함께 확인하세요.
+
 Python 3.11 이상으로 만든 별도 가상환경에서:
 
 ```bash

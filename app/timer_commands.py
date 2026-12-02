@@ -48,7 +48,12 @@ def exact_timer(text):
     s = clean(text)
     start = re.fullmatch(r'(.+?)\s*타이머(?:를)?\s*(?:' + START + ')' + ENDING, s)
     if start is None:
-        start = re.fullmatch(r'타이머(?:를)?\s*(.+?)(?:로)?\s*(?:' + START + ')' + ENDING, s)
+        start = re.fullmatch(r'타이머(?:를)?\s*(.+?)(?:으로|로)?\s*(?:' + START + ')' + ENDING, s)
+    if start is None:
+        # A complete short command still needs exactly one bounded duration.
+        start = re.fullmatch(r'타이머\s+(.+)', s)
+        if start is not None and DURATION.fullmatch(start[1]) is None:
+            start = None
     if start:
         # Only whole duration grammar takes the exact branch; ambiguity is not
         # permission for a model to repair an out-of-range duration.

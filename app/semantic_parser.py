@@ -17,6 +17,7 @@ ENDING = r'(?:\s*(?:해\s*(?:줘|주세요|줘요)?|해요|해주세요|처리�
 READ = re.compile(r'(?P<body>.*?)\s*(?P<verb>' + READ_END +
                   r'|읽어\s*(?:줘|주세요|줘요))(?:요)?$')
 ADD = re.compile(r'(?P<body>.*?)\s*(?P<verb>추가|등록)' + ENDING + r'$')
+INSERT = re.compile(r'(?P<body>.*?)\s*(?P<verb>넣어)\s*(?:줘|주세요|줘요)(?:요)?$')
 MUTATIONS = (
     ('reopen', re.compile(r'(?P<body>.*?)\s*(?P<verb>완료\s*취소|다시\s*미완료(?:로)?\s*(?:바꿔|변경해)?|미완료(?:로)?\s*(?:바꿔|변경해)?)' + ENDING + r'(?:\s*(?:줘|주세요|줘요))?$')),
     ('complete', re.compile(r'(?P<body>.*?)\s*(?P<verb>완료했어|완료했어요|다\s*했어|다\s*했어요|완료(?:\s*처리)?|끝냈어|끝났어|마쳤어)' + ENDING + r'$')),
@@ -91,7 +92,7 @@ def parse_semantic(text: str, at: str, tz: str, *, raw: str | None = None) -> Se
     if widget == 'alarm':
         match, action = ALARM.fullmatch(source), 'set'
     else:
-        match = ADD.fullmatch(source)
+        match = ADD.fullmatch(source) or INSERT.fullmatch(source)
         if match and widget in {'todo', 'calendar'}:
             action = 'add'
         else:
@@ -130,7 +131,8 @@ def parse_semantic(text: str, at: str, tz: str, *, raw: str | None = None) -> Se
     # Slot extraction is restricted to the body, preserving offsets to the source.
     body = source[:match.end('body')]
     if widget != 'alarm':
-        noun = re.search('(?:' + DOMAIN[widget] + r')(?:\s*목록)?(?:에는|으로|에|로|을|를|이|은|는|가|만)?', body)
+        noun_pattern = r'(?:해야\s*)?할\s*일' if widget == 'todo' and action == 'add' else DOMAIN[widget]
+        noun = re.search('(?:' + noun_pattern + r')(?:\s*목록)?(?:에는|으로|에|로|을|를|이|은|는|가|만)?', body)
         if noun:
             ev += (Evidence('domain', noun.start(), noun.end(), source[noun.start():noun.end()]),)
             body = _erase(body, noun.start(), noun.end())

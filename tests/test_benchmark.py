@@ -240,6 +240,8 @@ def test_report_html_escaping():
     assert '<script>' not in report and '&lt;script&gt;' in report
 
 
+# These tests launch fresh Python workers; Windows startup is part of their wall time.
+@pytest.mark.timeout(120 if sys.platform == 'win32' else 30)
 def test_run_reports_comparison_and_no_overwrite(suite, tmp_path):
     selected = [suite.cases[2]]
     a, m = run_suite(suite, selected, name='first', results_root=tmp_path, quiet=True)
@@ -257,6 +259,7 @@ def test_run_reports_comparison_and_no_overwrite(suite, tmp_path):
 
 
 @pytest.mark.parametrize('shared', [False, True])
+@pytest.mark.timeout(120 if sys.platform == 'win32' else 30)
 def test_reused_worker_isolation_and_explicit_session(suite, shared):
     from benchmarks.runner import execute_group
     cases = [deepcopy(suite.cases[0]), deepcopy(suite.cases[1])]
@@ -312,6 +315,7 @@ def test_evaluation_suites_cannot_be_published():
     assert not source_path_allowed('benchmarks/suites/example/data/real.jsonl')
 
 
+@pytest.mark.timeout(120 if sys.platform == 'win32' else 30)
 def test_group_consistency_is_separate_from_group_success(suite, tmp_path):
     selected = [suite.cases[2]]
     path, _ = run_suite(suite, selected, name='group-source', results_root=tmp_path, quiet=True)

@@ -1,5 +1,6 @@
 """Gold-free production Runtime/Adapter boundary, tiny synthetic external state."""
 from benchmarks.runner import source_state
+from app.semantic_types import SEMANTIC_VERSION
 from test_benchmark_m3 import run
 import pytest
 
@@ -53,4 +54,4 @@ def test_version_metadata_is_explicit_not_a_claim_of_case_coverage():
     assert state['entity_catalog_version']=='1.0.0'
     assert state['memo_grounding_version']=='1.1.0'
     assert state['layer_versions']['entity_catalog']
-    assert state['parser_version']=='1.2.0'
+    assert state['parser_version']==SEMANTIC_VERSION

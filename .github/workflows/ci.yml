@@ -39,13 +39,13 @@ jobs:
         include:
           - os: ubuntu-24.04
             python: '3.11'
-            timeout_minutes: 12
+            timeout_minutes: 20
           - os: ubuntu-24.04
             python: '3.13'
-            timeout_minutes: 12
+            timeout_minutes: 20
           - os: ubuntu-24.04
             python: '3.14'
-            timeout_minutes: 12
+            timeout_minutes: 20
           - os: windows-latest
             python: '3.12'
             timeout_minutes: 30
@@ -59,7 +59,7 @@ jobs:
           cache: pip
       - name: Native speech media/certificate test tools
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg nginx openssl
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg nginx openssl
       - run: python -m pip install -r requirements-dev.txt
       - run: python scripts/check_repo.py --json artifacts/test-results/repository.json
       - run: python scripts/check_benchmark_policy.py
@@ -134,6 +134,9 @@ jobs:
           tests/test_agent_ingress.py
           tests/test_agent_speech_safety.py
           tests/test_agent_visibility.py
+          tests/test_openai_output_diagnostics.py
+          tests/test_p0_command_reliability.py
+          tests/test_p0_source_plans.py
           --timeout=30
           --timeout-method=thread
           --junitxml=artifacts/test-results/backend.xml
